@@ -4,8 +4,6 @@ from collections import OrderedDict
 
 import voluptuous as vol
 from homeassistant import config_entries
-from homeassistant.core import callback
-from homeassistant.helpers.aiohttp_client import async_create_clientsession
 
 from .api import MySchoolCard
 from .const import (
@@ -21,7 +19,6 @@ class MySchoolCardFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
     """Config flow for MySchoolCard."""
 
     VERSION = 1
-    CONNECTION_CLASS = config_entries.CONN_CLASS_CLOUD_POLL
 
     def __init__(self):
         """Initialize."""

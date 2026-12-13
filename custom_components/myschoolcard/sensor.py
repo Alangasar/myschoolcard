@@ -4,6 +4,7 @@ import logging
 from datetime import timedelta
 
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
+from homeassistant.exceptions import PlatformNotReady
 from homeassistant.helpers.entity import Entity
 from homeassistant.util import Throttle
 
@@ -22,37 +23,37 @@ async def async_setup_entry(hass, entry, async_add_entities):
         CONF_PASSWORD: entry.data[CONF_PASSWORD],
     }
 
-    sensors = []
-    msc = MySchoolCard(config.get(CONF_USERNAME), config.get(CONF_PASSWORD))
-    cards = await hass.async_add_executor_job(msc.get_all_data)
-    for card in cards:
-        sensors.append(MySchoolCardSensor(hass, config, msc, card))
+    client = MySchoolCard(config[CONF_USERNAME], config[CONF_PASSWORD])
+    cards = await hass.async_add_executor_job(client.get_all_data)
+    if cards is None:
+        raise PlatformNotReady("Unable to retrieve school cards")
 
-    async_add_entities(sensors, True)
+    async_add_entities(
+        MySchoolCardSensor(config, card_id, card_data)
+        for card_id, card_data in cards.items()
+    )
 
 
 class MySchoolCardSensor(Entity):
-    def __init__(self, hass, config, msc, card):
-        """Initialize the sensor"""
-        self._name = None
+    def __init__(self, config, card_id, card_data):
+        """Initialize the sensor with the first fetched balance."""
+        self._username = config[CONF_USERNAME]
+        self._password = config[CONF_PASSWORD]
         self._icon = "mdi:cash"
         self._device_class = "monetary"
         self._unit_of_measurement = "RUB"
-        self._state = None
-        self._data = None
-        self.card_id = card
-        self.balance = None
-        self.line_name = None
-        self.docnumber = None
-        #        self.msc = msc
-        self.config = config
-        self.last_updated = None
-        self._scan_interval = timedelta(minutes=DEFAULT_SCAN_INTERVAL)
-        self.hass = hass
+        self.card_id = card_id
+        self._set_card_data(card_data)
+        self.async_update = Throttle(
+            timedelta(minutes=DEFAULT_SCAN_INTERVAL)
+        )(self.async_update)
 
-        _LOGGER.debug("Config scan interval: %s", self._scan_interval)
-
-        self.async_update = Throttle(self._scan_interval)(self.async_update)
+    def _set_card_data(self, card_data):
+        """Update the balance and its attributes together."""
+        self.data = card_data
+        self._state = card_data["balance"]
+        self.line_name = card_data["line_name"]
+        self.last_updated = self.update_time()
 
     @property
     def unique_id(self):
@@ -104,23 +105,17 @@ class MySchoolCardSensor(Entity):
         This is the only method that should fetch new data for Home Assistant.
         """
 
-        msc = MySchoolCard(
-            self.config.get(CONF_USERNAME), self.config.get(CONF_PASSWORD)
-        )
+        client = MySchoolCard(self._username, self._password)
+        cards = await self.hass.async_add_executor_job(client.get_all_data)
+        if cards is None:
+            return
 
-        login = await self.hass.async_add_executor_job(msc.login)
-        if login:
-            data = await self.hass.async_add_executor_job(msc.get_all_data)
-            self.data = data.get(self.card_id)
-            if float(self.data["balance"]):
-                self._state = self.data["balance"]
-                self.line_name = self.data["line_name"]
-                self.docnumber = self.data["docnumber"]
-                self.last_updated = self.update_time()
-            else:
-                _LOGGER.error("Unable to update data")
-        else:
-            _LOGGER.error("Invalid Credentials")
+        card_data = cards.get(self.card_id)
+        if card_data is None:
+            _LOGGER.warning("School card is missing from the response")
+            return
+
+        self._set_card_data(card_data)
 
     def update_time(self):
         """gets update time"""

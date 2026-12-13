@@ -2,7 +2,7 @@ DOMAIN = "myschoolcard"
 DN = "https://www.myschoolcard.ru/"
 NAME = "My school card"
 DOMAIN_DATA = f"{DOMAIN}_data"
-VERSION = "0.0.1"
+VERSION = "1.0.6"
 ISSUE_URL = "https://github.com/alangsar/myschoolcard/issues"
 
 # Platforms
